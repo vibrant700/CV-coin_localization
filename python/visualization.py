@@ -3,8 +3,24 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
-plt.rcParams["font.sans-serif"] = ["Microsoft YaHei"]
-plt.rcParams["axes.unicode_minus"] = False
+plt.rcParams["font.sans-serif"] = ["Microsoft YaHei"]  # 使用支持中文的微软雅黑字体。
+plt.rcParams["axes.unicode_minus"] = False  # 避免负号显示成方框。
+
+
+# 并排展示 Canny 边缘和最终的钱币定位结果。
+def show_result(edges, result_image):
+    figure, plots = plt.subplots(1, 2, figsize=(14, 6))
+
+    plots[0].imshow(edges, cmap="gray")
+    plots[0].set_title("Canny 边缘")
+    plots[1].imshow(result_image)
+    plots[1].set_title("钱币定位结果")
+
+    for plot in plots:
+        plot.axis("off")
+
+    figure.tight_layout()
+    plt.show()
 
 
 # 在图像上绘制圆边界和圆心十字，不叠加坐标文字。
@@ -19,24 +35,7 @@ def mark_circles(image, circles):
         draw.ellipse(box, outline=(255, 50, 50), width=line_width)
         draw.line((x - 5, y, x + 5, y), fill=(60, 220, 80), width=line_width)
         draw.line((x, y - 5, x, y + 5), fill=(60, 220, 80), width=line_width)
-
     return canvas
-
-
-# 并排展示 Canny 边缘和最终的钱币定位结果。
-def show_result(edges, result_image):
-    figure, plots = plt.subplots(1, 2, figsize=(14, 6))
-
-    plots[0].imshow(edges, cmap="gray")
-    plots[0].set_title("Canny 边缘")
-    plots[1].imshow(np.asarray(result_image))
-    plots[1].set_title("钱币定位结果")
-
-    for plot in plots:
-        plot.axis("off")
-
-    figure.tight_layout()
-    plt.show()
 
 
 # 按原图尺寸打印每个钱币的圆心、半径和霍夫得分。
@@ -47,7 +46,7 @@ def print_circles(circles, scale=1.0):
 
     print(f"检测到 {len(circles)} 个圆：")
     for index, circle in enumerate(circles, start=1):
-        x = circle["x"] / scale
+        x = circle["x"] / scale  # 检测在缩放图上完成，输出时恢复为原图坐标。
         y = circle["y"] / scale
         radius = circle["r"] / scale
         print(
