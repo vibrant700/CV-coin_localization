@@ -3,8 +3,8 @@ import numpy as np
 from image_utils import filter2d
 
 
-# 在二维得分图中寻找超过阈值的局部峰值。
-def peak_points(score_map, threshold, window=7, limit=10):
+# 从投票图中提取局部最高的候选圆心。
+def find_peaks(score_map, threshold, window=7, limit=10):
     scores = score_map.copy()
     height, width = scores.shape
     half_window = window // 2
@@ -18,17 +18,15 @@ def peak_points(score_map, threshold, window=7, limit=10):
         y, x = np.argwhere(scores == highest_score)[0]  # 找到最高票数所在的第一个位置。
         peaks.append((int(x), int(y), float(highest_score)))
 
-        y_start = max(0, y - half_window)
-        y_end = min(height, y + half_window + 1)
-        x_start = max(0, x - half_window)
-        x_end = min(width, x + half_window + 1)
+        y_start, y_end = max(0, y - half_window), min(height, y + half_window + 1)
+        x_start, x_end = max(0, x - half_window), min(width, x + half_window + 1)
         scores[y_start:y_end, x_start:x_end] = 0  # 清除峰值附近票数，避免同一圆心被重复选中。
 
     return peaks
 
 
-# 逐个半径进行梯度方向的霍夫投票，返回圆心候选。
-def hough_peaks(edges, direction, radii, vote_ratio=0.16, peaks_per_radius=8):
+# 沿边缘梯度的正反方向投票，生成候选圆。
+def vote_centers(edges, direction, radii, vote_ratio=0.16, peaks_per_radius=8):
     edge_y, edge_x = np.nonzero(edges)
     if len(edge_x) == 0:
         return []
@@ -46,15 +44,12 @@ def hough_peaks(edges, direction, radii, vote_ratio=0.16, peaks_per_radius=8):
         for sign in (-1, 1):
             center_x = np.rint(edge_x + sign * radius * direction_x).astype(np.int32)
             center_y = np.rint(edge_y + sign * radius * direction_y).astype(np.int32)
-            #eg:
-            #edge_x = np.array([20, 50, 80, 95])
-            #edge_y = np.array([30, 40, 60, 75])
-            #去除图片之外的圆心
+            # 只保留图像范围内的圆心坐标。
             inside = (center_x >= 0) & (center_x < width) & (center_y >= 0) & (center_y < height)
             valid_x = center_x[inside]
             valid_y = center_y[inside]
 
-            #验证过保留下来的圆心记票
+            # 每个有效圆心累加一票。
             for vote_x, vote_y in zip(valid_x, valid_y):
                 center_votes[vote_y, vote_x] += 1
 
@@ -62,53 +57,100 @@ def hough_peaks(edges, direction, radii, vote_ratio=0.16, peaks_per_radius=8):
         neighborhood = np.ones((3, 3), dtype=np.float32)
         merged_votes = filter2d(center_votes.astype(np.float32), neighborhood)
 
-        #取局部极大值
         circumference = 2.0 * np.pi * radius
         minimum_votes = max(6.0, vote_ratio * circumference)
-        peaks = peak_points(merged_votes, minimum_votes, window=7, limit=peaks_per_radius)
+        peaks = find_peaks(merged_votes, minimum_votes, window=7, limit=peaks_per_radius)
 
-        #记录该半径下的各个圆心的票数
+        # 记录该半径下的候选圆。
         for center_x, center_y, vote_count in peaks:
             candidates.append({
                 "x": float(center_x),
                 "y": float(center_y),
                 "r": float(radius),
                 "votes": vote_count,
-                "score": vote_count / circumference,
             })
 
-    return candidates#记录所有候选圆情况
+    return candidates
 
 
-# 先合并相似圆，再删除包含在大圆内部的小圆。
-def remove_nearby(circles):
-    # 从大圆开始检查，保证内部小圆不会先于钱币外圆被保留。
-    large_first = sorted(circles, key=lambda circle: circle["r"], reverse=True)
+# 计算候选圆周得到的边缘与梯度方向支持率。
+def circle_support(edges, direction, circle, tolerance=1, angle_threshold=0.90):
+    center_x, center_y, radius = circle["x"], circle["y"], circle["r"]
+    sample_count = max(36, round(2.0 * np.pi * radius))
+    angles = np.linspace(0.0, 2.0 * np.pi, sample_count, endpoint=False)
+    supported = np.zeros(sample_count, dtype=bool)
+    height, width = edges.shape
+
+    # 在候选半径前后少量像素内寻找方向一致的边缘点。
+    for offset in range(-tolerance, tolerance + 1):
+        sample_radius = radius + offset
+        sample_x = np.rint(center_x + sample_radius * np.cos(angles)).astype(np.int32)
+        sample_y = np.rint(center_y + sample_radius * np.sin(angles)).astype(np.int32)
+        inside = (
+            (sample_x >= 0) & (sample_x < width)
+            & (sample_y >= 0) & (sample_y < height)
+        )
+        unchecked = np.flatnonzero(inside & ~supported)
+        if len(unchecked) == 0:
+            continue
+
+        x = sample_x[unchecked]
+        y = sample_y[unchecked]
+        radius_direction = np.arctan2(y - center_y, x - center_x)
+        direction_match = np.abs(
+            np.cos(direction[y, x] - radius_direction)
+        ) >= angle_threshold
+        supported[unchecked] = edges[y, x] & direction_match
+
+    return float(supported.mean())
+
+
+# 只删除圆心和半径都十分接近的重复圆。
+def remove_duplicates(circles, center_ratio=0.20, radius_ratio=0.15):
+    high_score_first = sorted(circles, key=lambda circle: circle["votes"], reverse=True)
     selected = []
 
-    for circle in large_first:
-        is_inside = False
+    for circle in high_score_first:
+        is_duplicate = False
 
-        for large_circle in selected:
+        for kept_circle in selected:
             center_distance = np.hypot(
-                circle["x"] - large_circle["x"],
-                circle["y"] - large_circle["y"],
+                circle["x"] - kept_circle["x"],
+                circle["y"] - kept_circle["y"],
             )
+            smaller_radius = min(circle["r"], kept_circle["r"])
+            larger_radius = max(circle["r"], kept_circle["r"])
+            radius_difference = abs(circle["r"] - kept_circle["r"])
 
-            if center_distance <= large_circle["r"]:
-                is_inside = True
+            center_close = center_distance < center_ratio * smaller_radius
+            radius_close = radius_difference < radius_ratio * larger_radius
+            if center_close and radius_close:
+                is_duplicate = True
                 break
 
-        if not is_inside:
+        if not is_duplicate:
             selected.append(circle)
 
-    selected.sort(key=lambda circle: circle["votes"], reverse=True)
     return selected
 
 
-# 完成圆候选生成和重复圆删除。
+# 按照“投票生成候选—圆周验证—重复圆删除”完成圆检测。
 def find_circles(edges, direction, min_radius, max_radius, radius_step=1,
-                 vote_ratio=0.16):
+                 vote_ratio=0.16, min_support=0.65,
+                 angle_threshold=0.90):
     radii = range(int(min_radius), int(max_radius) + 1, int(radius_step))
-    candidates = hough_peaks(edges, direction, radii, vote_ratio)
-    return remove_nearby(candidates)
+    candidates = vote_centers(edges, direction, radii, vote_ratio)
+    valid_circles = []
+
+    for circle in candidates:
+        support = circle_support(
+            edges,
+            direction,
+            circle,
+            angle_threshold=angle_threshold,
+        )
+        if support >= min_support:
+            circle["support"] = support
+            valid_circles.append(circle)
+
+    return remove_duplicates(valid_circles)
