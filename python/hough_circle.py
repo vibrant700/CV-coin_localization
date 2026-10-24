@@ -134,14 +134,16 @@ def remove_duplicates(circles, center_ratio=0.20, radius_ratio=0.15):
     return selected
 
 
-# 按照“投票生成候选—圆周验证—重复圆删除”完成圆检测。
+# 投票生成候选，圆周验证，重复圆删除
 def find_circles(edges, direction, min_radius, max_radius, radius_step=1,
                  vote_ratio=0.16, min_support=0.65,
                  angle_threshold=0.90):
+    #投票生成候选
     radii = range(int(min_radius), int(max_radius) + 1, int(radius_step))
     candidates = vote_centers(edges, direction, radii, vote_ratio)
     valid_circles = []
 
+    #圆周验证
     for circle in candidates:
         support = circle_support(
             edges,
@@ -153,4 +155,5 @@ def find_circles(edges, direction, min_radius, max_radius, radius_step=1,
             circle["support"] = support
             valid_circles.append(circle)
 
+    #重复原删除
     return remove_duplicates(valid_circles)

@@ -102,10 +102,13 @@ def link_edges(thinned, low_ratio=0.08, high_ratio=0.18):
     return result
 
 
-# 串联高斯偏导、梯度细化和边缘连接，返回 Canny 的各阶段结果。
+# 串联高斯偏导、非极大值抑制和双阈值，返回 Canny 的各阶段结果。
 def canny_edges(gray, kernel_size=5, sigma=1.4, low=0.08, high=0.18):
+    #高斯偏导
     gx, gy, magnitude, direction = image_gradient(gray, kernel_size, sigma)
+    #非极大值抑制
     thinned = thin_edges(magnitude, direction)
+    #双阈值
     edges = link_edges(thinned, low, high)
 
     return {
