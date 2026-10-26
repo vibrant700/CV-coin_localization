@@ -29,10 +29,9 @@ def load_rgb(path, max_side=1000):
         image = image.resize(size, Image.Resampling.LANCZOS)
     return np.asarray(image), scale
 
-
 # 将 RGB 图像转换为单通道灰度图。
 def rgb_to_gray(image):
-    image = image.astype(np.float32) @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    image = image.astype(np.float32)@ np.array([0.299, 0.587, 0.114], dtype=np.float32)
     #这组权重来自ITU-R BT.601亮度模型，权重分别×[R,G,B],不是随意设置的
     return image
 

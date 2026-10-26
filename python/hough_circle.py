@@ -17,7 +17,6 @@ def find_peaks(score_map, threshold, window=7, limit=10):
 
         y, x = np.argwhere(scores == highest_score)[0]  # 找到最高票数所在的第一个位置。
         peaks.append((int(x), int(y), float(highest_score)))
-
         y_start, y_end = max(0, y - half_window), min(height, y + half_window + 1)
         x_start, x_end = max(0, x - half_window), min(width, x + half_window + 1)
         scores[y_start:y_end, x_start:x_end] = 0  # 清除峰值附近票数，避免同一圆心被重复选中。
@@ -48,7 +47,6 @@ def vote_centers(edges, direction, radii, vote_ratio=0.16, peaks_per_radius=8):
             inside = (center_x >= 0) & (center_x < width) & (center_y >= 0) & (center_y < height)
             valid_x = center_x[inside]
             valid_y = center_y[inside]
-
             # 每个有效圆心累加一票。
             for vote_x, vote_y in zip(valid_x, valid_y):
                 center_votes[vote_y, vote_x] += 1
@@ -56,11 +54,9 @@ def vote_centers(edges, direction, radii, vote_ratio=0.16, peaks_per_radius=8):
         # 把相邻位置的票数相加，减小坐标取整造成的投票分散。
         neighborhood = np.ones((3, 3), dtype=np.float32)
         merged_votes = filter2d(center_votes.astype(np.float32), neighborhood)
-
         circumference = 2.0 * np.pi * radius
         minimum_votes = max(6.0, vote_ratio * circumference)
         peaks = find_peaks(merged_votes, minimum_votes, window=7, limit=peaks_per_radius)
-
         # 记录该半径下的候选圆。
         for center_x, center_y, vote_count in peaks:
             candidates.append({
@@ -112,7 +108,6 @@ def remove_duplicates(circles, center_ratio=0.20, radius_ratio=0.15):
 
     for circle in high_score_first:
         is_duplicate = False
-
         for kept_circle in selected:
             center_distance = np.hypot(
                 circle["x"] - kept_circle["x"],
@@ -127,7 +122,6 @@ def remove_duplicates(circles, center_ratio=0.20, radius_ratio=0.15):
             if center_close and radius_close:
                 is_duplicate = True
                 break
-
         if not is_duplicate:
             selected.append(circle)
 
@@ -136,14 +130,13 @@ def remove_duplicates(circles, center_ratio=0.20, radius_ratio=0.15):
 
 # 投票生成候选，圆周验证，重复圆删除
 def find_circles(edges, direction, min_radius, max_radius, radius_step=1,
-                 vote_ratio=0.16, min_support=0.65,
+                 vote_ratio=0.16, min_support=0.6,
                  angle_threshold=0.90):
-    #投票生成候选
+#投票生成候选
     radii = range(int(min_radius), int(max_radius) + 1, int(radius_step))
     candidates = vote_centers(edges, direction, radii, vote_ratio)
     valid_circles = []
-
-    #圆周验证
+#圆周验证
     for circle in candidates:
         support = circle_support(
             edges,
@@ -154,6 +147,5 @@ def find_circles(edges, direction, min_radius, max_radius, radius_step=1,
         if support >= min_support:
             circle["support"] = support
             valid_circles.append(circle)
-
-    #重复原删除
+#重复原删除
     return remove_duplicates(valid_circles)

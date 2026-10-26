@@ -38,7 +38,6 @@ def image_gradient(image, kernel_size=5, sigma=1.4):
 # 沿梯度方向执行非极大值抑制，把宽边缘压缩为单像素边缘。
 def thin_edges(magnitude, direction):
     angle = (np.degrees(direction) + 180.0) % 180.0  # 梯度正反方向等价，因此映射到 [0, 180)。
-
     #记录当前位置的邻居值（与平移方向相反）
     left, right = np.roll(magnitude, 1, 1), np.roll(magnitude, -1, 1)#左邻居，右邻居
     up, down = np.roll(magnitude, 1, 0), np.roll(magnitude, -1, 0)#上邻居，下邻居
@@ -47,18 +46,16 @@ def thin_edges(magnitude, direction):
     up_right = np.roll(right, 1, 0)#右上邻居
     down_left = np.roll(left, -1, 0)#左下邻居
     #根据梯度辐角划分角度
+    keep = np.zeros_like(magnitude, dtype=bool)#初始值全设为False
     sector_0 = (angle < 22.5) | (angle >= 157.5)
     sector_45 = (angle >= 22.5) & (angle < 67.5)
     sector_90 = (angle >= 67.5) & (angle < 112.5)
     sector_135 = (angle >= 112.5) & (angle < 157.5)
-
-    keep = np.zeros_like(magnitude, dtype=bool)#初始值全设为False
     #|=表示逻辑或，也就是说四个条件式满足一个即可，满足即可变为True，即梯度方向的极大值
     keep |= sector_0 & (magnitude >= left) & (magnitude >= right)
     keep |= sector_45 & (magnitude >= up_left) & (magnitude >= down_right)
     keep |= sector_90 & (magnitude >= up) & (magnitude >= down)
     keep |= sector_135 & (magnitude >= up_right) & (magnitude >= down_left)
-
     #把np.roll()在边界产生的循环邻居全部排除，显然我们不得不让最外围元素全为非极大值
     keep[[0, -1], :] = False
     keep[:, [0, -1]] = False
@@ -73,7 +70,6 @@ def link_edges(thinned, low_ratio=0.08, high_ratio=0.18):
     peak = float(thinned.max())
     if peak == 0.0:
         return np.zeros_like(thinned, dtype=bool)
-
     weak = thinned >= peak * low_ratio
     strong = thinned >= peak * high_ratio
     result = strong.copy()
@@ -81,36 +77,32 @@ def link_edges(thinned, low_ratio=0.08, high_ratio=0.18):
     #deque([(0, 1), (1, 2)])，每个元素是强边缘点的索引
     #将所有强边缘像素的坐标放入队列，作为边缘搜索的起点
     height, width = thinned.shape
-
     #边缘连接
     #邻域指的是以该强边缘点为中心的九宫格即八邻域
     while queue:
         y, x = queue.popleft()#popleft() 符合先进先出的规则，因此是广度优先搜索BFS
         #处理边界情况
-        y_start = max(0, y - 1)
-        y_end = min(height, y + 2)
-        x_start = max(0, x - 1)
-        x_end = min(width, x + 2)
-
+        y_start=max(0, y - 1)
+        y_end=min(height, y + 2)
+        x_start=max(0, x - 1)
+        x_end=min(width, x + 2)
         #遍历
         for ny in range(y_start, y_end):
             for nx in range(x_start, x_end):
                 if weak[ny, nx] and not result[ny, nx]:  #循环也会访问当前像素自身，但当前像素已经在 result 中，不会重复加入
                     result[ny, nx] = True
                     queue.append((ny, nx))
-
     return result
 
 
 # 串联高斯偏导、非极大值抑制和双阈值，返回 Canny 的各阶段结果。
 def canny_edges(gray, kernel_size=5, sigma=1.4, low=0.08, high=0.18):
-    #高斯偏导
+#高斯偏导
     gx, gy, magnitude, direction = image_gradient(gray, kernel_size, sigma)
-    #非极大值抑制
+#非极大值抑制
     thinned = thin_edges(magnitude, direction)
-    #双阈值
+#双阈值
     edges = link_edges(thinned, low, high)
-
     return {
         "grad_x": gx,
         "grad_y": gy,
